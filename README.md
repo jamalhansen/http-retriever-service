@@ -48,6 +48,10 @@ curl -X POST http://127.0.0.1:8787/fetch \
 Mirrors `local_first_common.article_fetcher.fetch_article_metadata`'s pipeline:
 plain fetch -> blocklist check -> extract (Readability) -> if thin (no title
 and little content), fall back to a real Playwright render -> extract again.
+The render takes whatever has loaded after a short wait instead of requiring
+the network to go quiet, which ad-heavy pages never do. If Readability returns
+a short block that lacks the text the page's description quotes, the block that
+holds that text is used instead (`describedBlock`).
 One warm Chromium instance is shared across every request (`src/render.ts`)
 rather than launching fresh per call -- the actual resource-duplication win
 over running Playwright per-tool.

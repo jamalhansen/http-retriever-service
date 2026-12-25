@@ -33,7 +33,14 @@ export interface RenderResult {
   errorMessage: string | null;
 }
 
-export async function fetchRendered(url: string, timeoutMs = 20_000): Promise<RenderResult> {
+/**
+ * Waits for the document, then gives scripts a bounded time to settle and
+ * takes whatever is there. Waiting for "networkidle" as the condition for
+ * success threw away pages that had loaded: sites with constant ad or
+ * analytics traffic never go idle (HBR, 2026-12-05: readable in 3.5 s,
+ * discarded at 20 s).
+ */
+export async function fetchRendered(url: string, timeoutMs = 20_000, settleMs = 5_000): Promise<RenderResult> {
   let context;
   try {
     const browser = await getBrowser();
@@ -41,7 +48,8 @@ export async function fetchRendered(url: string, timeoutMs = 20_000): Promise<Re
       userAgent: "Mozilla/5.0 (compatible; http-retriever-service/0.1; local-first personal tool)",
     });
     const page = await context.newPage();
-    await page.goto(url, { waitUntil: "networkidle", timeout: timeoutMs });
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+    await page.waitForLoadState("networkidle", { timeout: settleMs }).catch(() => undefined);
     const html = await page.content();
     return { html, errorMessage: null };
   } catch (err) {

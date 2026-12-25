@@ -1,5 +1,6 @@
+import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { assessQuality, extractArticle, isThin } from "../src/extract.js";
+import { assessQuality, describedBlock, extractArticle, isThin } from "../src/extract.js";
 
 const REAL_ARTICLE_HTML = `
 <html>
@@ -87,5 +88,36 @@ describe("assessQuality", () => {
   it("is 'ok' for a normal article body", () => {
     const content = "word ".repeat(300); // 1500 chars
     expect(assessQuality({ title: "", description: "", content, author: "", publishedDate: "" })).toBe("ok");
+  });
+});
+
+describe("describedBlock", () => {
+  // Regression 2026-12-20: a Thread Reader capture held an unrelated thread.
+  const opening = "A new paper substantially worsens the outlook for attacks on this scheme";
+  const doc = (main: string) =>
+    new JSDOM(`<body><nav>Home</nav><main><div id="right">${main}</div></main><aside>${"other ".repeat(50)}</aside></body>`)
+      .window.document;
+  const other = "other ".repeat(50).trim();
+
+  it("returns the block the description quotes when the choice missed it", () => {
+    const found = describedBlock(doc(`${opening}. ${"detail ".repeat(200)}`), `@someone: ${opening}, thanks to...`, other);
+    expect(found.startsWith(opening)).toBe(true);
+    expect(found).not.toContain("other");
+  });
+
+  it("leaves a choice alone when it already holds the described text", () => {
+    expect(describedBlock(doc(`${opening}. ${"detail ".repeat(200)}`), opening, `${opening}. more`)).toBe("");
+  });
+
+  it("leaves a choice alone when it is most of the page, as with a dropped standfirst", () => {
+    expect(describedBlock(doc(opening), opening, other)).toBe("");
+  });
+
+  it("leaves a long choice alone, since the description is then more likely a tagline", () => {
+    expect(describedBlock(doc(`${opening}. ${"detail ".repeat(2000)}`), opening, "other ".repeat(500))).toBe("");
+  });
+
+  it("leaves a choice alone when the description is not on the page", () => {
+    expect(describedBlock(doc("detail ".repeat(200)), opening, other)).toBe("");
   });
 });

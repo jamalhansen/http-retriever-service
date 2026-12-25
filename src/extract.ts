@@ -30,6 +30,48 @@ function extractMetaOnly(doc: Document): Pick<ExtractedArticle, "title" | "descr
   return { title, description, author, publishedDate };
 }
 
+// Twice the "thin" bar: a longer extraction is unlikely to be a stray block.
+const DOUBTFUL_CONTENT_CHARS = 2_400;
+
+const squash = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/**
+ * Catches Readability choosing the wrong block. The page's own description
+ * usually quotes the start of the article, so if that text is on the page but
+ * not in what Readability chose, and the choice is short and under half of the
+ * page, return the smallest element that holds it and is longer than the choice.
+ * Found 2026-12-20: a Thread Reader page yielded an unrelated promoted thread
+ * of 1,426 characters, long enough to pass as "ok".
+ *
+ * Long choices are left alone: on 115 recent pages (2026-12-24) the rule also
+ * fired on a few good extractions whose description was a site tagline or
+ * summary, and every one of those was over the limit.
+ *
+ * Must run on a document Readability has not touched, since parse() mutates it.
+ * Returns "" when there is nothing to correct.
+ */
+export function describedBlock(doc: Document, description: string, chosen: string): string {
+  // Drop a leading "@handle: " and the last words, which are often cut mid-word.
+  const probe = squash(description).replace(/^@\w+:\s*/, "").slice(0, 60);
+  if (chosen.length > DOUBTFUL_CONTENT_CHARS || probe.length < 40 || squash(chosen).includes(probe)) return "";
+
+  doc.querySelectorAll("script, style, noscript, template").forEach((el) => el.remove());
+  const chosenLength = squash(chosen).length;
+  const pageText = squash(doc.body?.textContent ?? "");
+  if (!pageText.includes(probe) || chosenLength * 2 >= pageText.length) return "";
+
+  let best: Element = doc.body;
+  for (;;) {
+    const next = Array.from(best.children).find((child) => {
+      const text = squash(child.textContent ?? "");
+      return text.length > chosenLength && text.includes(probe);
+    });
+    if (!next) break;
+    best = next;
+  }
+  return best === doc.body ? "" : (best.textContent ?? "").trim();
+}
+
 /**
  * Full extraction: real Mozilla Readability for main-content cleanup (the
  * actual Firefox Reader View algorithm -- the whole reason this service is
@@ -45,6 +87,7 @@ export function extractArticle(html: string, url: string): ExtractedArticle {
     const reader = new Readability(dom.window.document as unknown as Document);
     const parsed = reader.parse();
     content = parsed?.textContent?.trim() ?? "";
+    content = describedBlock(new JSDOM(html, { url }).window.document, meta.description, content) || content;
     if (!meta.title && parsed?.title) {
       meta.title = parsed.title;
     }
