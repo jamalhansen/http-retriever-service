@@ -52,21 +52,29 @@ const squash = (text: string): string => text.replace(/\s+/g, " ").trim();
  */
 export function describedBlock(doc: Document, description: string, chosen: string): string {
   // Drop a leading "@handle: " and the last words, which are often cut mid-word.
+  const quotesPost = /^@\w+:\s/.test(squash(description));
   const probe = squash(description).replace(/^@\w+:\s*/, "").slice(0, 60);
-  if (chosen.length > DOUBTFUL_CONTENT_CHARS || probe.length < 40 || squash(chosen).includes(probe)) return "";
+  if (probe.length < 40 || squash(chosen).includes(probe)) return "";
+  // "@handle: text" is a quotation, never a tagline, so there length proves nothing.
+  if (!quotesPost && chosen.length > DOUBTFUL_CONTENT_CHARS) return "";
 
   doc.querySelectorAll("script, style, noscript, template").forEach((el) => el.remove());
   const chosenLength = squash(chosen).length;
   const pageText = squash(doc.body?.textContent ?? "");
-  if (!pageText.includes(probe) || chosenLength * 2 >= pageText.length) return "";
+  if (!pageText.includes(probe) || (!quotesPost && chosenLength * 2 >= pageText.length)) return "";
 
   let best: Element = doc.body;
   for (;;) {
     const next = Array.from(best.children).find((child) => {
       const text = squash(child.textContent ?? "");
-      return text.length > chosenLength && text.includes(probe);
+      return text.length > (quotesPost ? EMPTY_CONTENT_CHARS + probe.length : chosenLength) && text.includes(probe);
     });
     if (!next) break;
+    // One post in a run of posts: the thread is the container, not its opening.
+    const inRun = Array.from(best.children).some(
+      (child) => child !== next && next.className !== "" && child.className === next.className && squash(child.textContent ?? "") !== "",
+    );
+    if (inRun) break;
     best = next;
   }
   return best === doc.body ? "" : (best.textContent ?? "").trim();

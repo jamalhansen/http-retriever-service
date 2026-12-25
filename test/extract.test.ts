@@ -117,6 +117,17 @@ describe("describedBlock", () => {
     expect(describedBlock(doc(`${opening}. ${"detail ".repeat(2000)}`), opening, "other ".repeat(500))).toBe("");
   });
 
+  it("replaces even a long choice when the description quotes a post", () => {
+    const found = describedBlock(doc(`${opening}. ${"detail ".repeat(100)}`), `@someone: ${opening}`, "other ".repeat(2000));
+    expect(found.startsWith(opening)).toBe(true);
+  });
+
+  it("keeps the whole thread, not just the post the description quotes", () => {
+    const thread = `<p class="post">${opening}. ${"first ".repeat(60)}</p><p class="post">the second post</p>`;
+    const found = describedBlock(doc(thread), `@someone: ${opening}`, "other ".repeat(2000));
+    expect(found).toContain("the second post");
+  });
+
   it("leaves a choice alone when the description is not on the page", () => {
     expect(describedBlock(doc("detail ".repeat(200)), opening, other)).toBe("");
   });
